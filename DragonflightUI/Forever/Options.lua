@@ -289,10 +289,13 @@ function DF:ToggleWindowBrowser()
         end
         button:SetPoint('TOPLEFT',16,-52-(index-1)*33)
     end
-    local map = Button(frame,T('World map','Weltkarte'),248,nil,true)
-    map:RegisterForClicks('LeftButtonUp')
-    map:SetAttribute('type','click')
-    map:SetAttribute('clickbutton',QuestLogMicroButton)
+    local map = Button(frame,T('World map','Weltkarte'),248,function()
+        if type(ToggleWorldMap) == 'function' then ToggleWorldMap() end
+    end)
+    if type(ToggleWorldMap) ~= 'function' then
+        map:Disable()
+        map.Label:SetTextColor(0.45,0.45,0.45)
+    end
     map:SetPoint('TOPLEFT',16,-514)
     local friends = Button(frame,T('Friends — press O','Freunde — Taste O'),248,function()
         DF:Print(T('Close this window and press O for the Friends panel.','Schließe dieses Fenster und drücke O für die Freundesliste.'))
@@ -300,8 +303,13 @@ function DF:ToggleWindowBrowser()
     friends:SetPoint('TOPLEFT',16,-547)
     local bags = Button(frame,T('Backpack','Rucksack'),248,nil,true)
     bags:RegisterForClicks('LeftButtonUp')
-    bags:SetAttribute('type','click')
-    bags:SetAttribute('clickbutton',MainMenuBarBackpackButton)
+    if MainMenuBarBackpackButton then
+        bags:SetAttribute('type','click')
+        bags:SetAttribute('clickbutton',MainMenuBarBackpackButton)
+    else
+        bags:Disable()
+        bags.Label:SetTextColor(0.45,0.45,0.45)
+    end
     bags:SetPoint('TOPLEFT',16,-580)
     Text(frame,T('Drag the title to move this window.','Zum Verschieben am Titel ziehen.'),16,-625,248,'GameFontHighlightSmall')
     UISpecialFrames[#UISpecialFrames+1] = 'DragonflightUILunaWindows'
@@ -376,7 +384,9 @@ function DF:CreateLunaEditMode()
     Text(frame, DF.title, 64, -36, 385, 'GameFontHighlightSmall')
     Text(frame, T('Layout', 'Layout'), 25, -56, 200, 'GameFontNormalSmall')
     local close = Button(frame, '×', 26, function()
-        if EditModeManagerFrame then EditModeManagerFrame.onCloseCallback() end
+        if EditModeManagerFrame and type(EditModeManagerFrame.onCloseCallback) == 'function' then
+            EditModeManagerFrame.onCloseCallback()
+        end
     end)
     close:SetPoint('TOPRIGHT', -8, -8)
     local appearance = Button(frame, T('Luna settings', 'Luna-Einstellungen'), 180, function() DF:ShowSelectedAppearance() end)
@@ -387,7 +397,8 @@ function DF:CreateLunaEditMode()
     local updates = Button(frame, T('Patchnotes & Discord','Patchnotes & Discord'), 225, function() DF:ShowUpdateNotice(true) end)
     updates:SetPoint('BOTTOMRIGHT',-25,54)
     frame:SetScript('OnHide', function()
-        if DF.editModeSession and not DF.restoringEditMode and EditModeManagerFrame:IsShown() then
+        if DF.editModeSession and not DF.restoringEditMode and EditModeManagerFrame and
+            EditModeManagerFrame:IsShown() and type(EditModeManagerFrame.onCloseCallback) == 'function' then
             EditModeManagerFrame.onCloseCallback()
         end
     end)
@@ -410,6 +421,7 @@ end
 function DF:LayoutLunaEditMode()
     if not self.editModeSession or self.restoringEditMode or InCombatLockdown() then return end
     local manager, frame = EditModeManagerFrame, self.editModeFrame
+    if not manager or not manager.AccountSettings then return end
     local function Place(control, point, relativePoint, x, y)
         control:ClearAllPoints()
         control:SetPoint(point, frame, relativePoint, x, y)
@@ -475,7 +487,11 @@ function DF:EndLunaEditMode()
     self.editModeDimmer:Hide()
     self.restoringEditMode = false
     self:RefreshFlyoutMovers()
-    if not InCombatLockdown() then self:RefreshFlyouts() end
+    if InCombatLockdown() then
+        self.pendingFlyouts = true
+    else
+        self:RefreshFlyouts()
+    end
     self:QueueUpdateNotice()
 end
 
@@ -528,14 +544,16 @@ function DF:InstallLunaEditMode()
         -- the frame; the manager's Layout callback can still see the old size.
         manager.AccountSettings:HookScript('OnSizeChanged', function() self:LayoutLunaEditMode() end)
     end
-    hooksecurefunc(manager, 'Layout', function() self:LayoutLunaEditMode() end)
-    if manager.SelectSystem then
+    if type(manager.Layout) == 'function' then
+        hooksecurefunc(manager, 'Layout', function() self:LayoutLunaEditMode() end)
+    end
+    if type(manager.SelectSystem) == 'function' then
         hooksecurefunc(manager, 'SelectSystem', function(_, systemFrame)
             self:ClearFlyoutSelection()
             self.editSelectedSystem = systemFrame
         end)
     end
-    if manager.ClearSelectedSystem then
+    if type(manager.ClearSelectedSystem) == 'function' then
         hooksecurefunc(manager,'ClearSelectedSystem',function()
             self:ClearFlyoutSelection()
             self.editSelectedSystem=nil

@@ -52,7 +52,7 @@ class NativeRuntime(unittest.TestCase):
     def test_real_manifest_starts_with_current_build(self):
         lua = self.boot()
         self.assertTrue(lua.eval('DragonflightUIDB.global.foreverDiagnostics.nativeRuntime'))
-        self.assertEqual(lua.eval('DragonflightUIDB.global.foreverDiagnostics.version'), '1.2.2')
+        self.assertEqual(lua.eval('DragonflightUIDB.global.foreverDiagnostics.version'), '1.2.3')
         self.assertTrue(lua.eval('DragonflightUIDB.global.foreverDiagnostics.modules.Actionbar.setupCompleted'))
         self.assertIsNone(lua.eval('MainMenuBarLeftEndCap'))
         self.assertIsNone(lua.eval('MirrorTimer1'))
@@ -95,6 +95,25 @@ class NativeRuntime(unittest.TestCase):
         self.assertTrue(lua.eval('DF.pendingRefresh'))
         lua.execute("combat = false; dispatch('PLAYER_REGEN_ENABLED'); flushTimers()")
         self.assertEqual(lua.eval('MainActionBar.actionButtons[1].TextOverlayContainer.HotKey.font[2]'), 17)
+
+    def test_group_unit_events_do_not_rescan_local_huds(self):
+        lua = self.boot()
+        lua.execute("""
+            DF=LibStub('AceAddon-3.0'):GetAddon('DragonflightUI')
+            visualUpdates=0; originalVisualUpdate=DF.UpdateLunaUnitVisuals
+            DF.UpdateLunaUnitVisuals=function(self,portraits)
+                visualUpdates=visualUpdates+1
+                return originalVisualUpdate(self,portraits)
+            end
+            dispatch('UNIT_HEALTH','party1')
+            dispatch('UNIT_POWER_UPDATE','raid1')
+            assert(visualUpdates==0)
+            dispatch('UNIT_HEALTH','player')
+            dispatch('UNIT_HEALTH','targettarget')
+            dispatch('PLAYER_UPDATE_RESTING')
+            assert(visualUpdates==3)
+        """)
+        self.assertEqual(lua.eval('#reportedErrors'),0)
 
     def test_native_aura_updates_and_private_anchors_are_preserved(self):
         lua = self.boot()
@@ -245,6 +264,15 @@ class NativeRuntime(unittest.TestCase):
         self.assertEqual(lua.eval('#DragonflightUIDB.global.foreverDiagnostics.errors'), 0)
         self.assertTrue(lua.eval('DragonflightUIDB.profiles.Default.kept'))
 
+    def test_malformed_saved_diagnostics_do_not_block_startup(self):
+        lua = self.boot(saved_variables="DragonflightUIDB = {global = {foreverDiagnostics = 'corrupt'}}")
+        self.assertIsNone(lua.eval('DragonflightUIDB.global.foreverDiagnostics.previousErrors'))
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+        lua = self.boot(saved_variables="DragonflightUIDB = {global = 'corrupt'}")
+        self.assertTrue(lua.eval("type(DragonflightUIDB.global) == 'table'"))
+        self.assertTrue(lua.eval("type(DragonflightUIDB.global.foreverDiagnostics) == 'table'"))
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
     def test_options_build_in_both_languages_and_sliders_save(self):
         for locale in ('enUS', 'deDE'):
             lua = self.boot(f"TEST_LOCALE = '{locale}'")
@@ -347,6 +375,13 @@ class NativeRuntime(unittest.TestCase):
         self.assertEqual(lua.eval('TargetFrame.TargetFrameContainer.FrameTexture.atlas'), 'native-updated-classification')
         self.assertEqual(lua.eval('TargetFrame.TargetFrameContainer.FrameTexture.width'), 238)
 
+    def test_combat_style_call_without_a_hud_leaves_native_units_visible(self):
+        lua = self.boot(saved_variables="DragonflightUIDB = {forever = {unitArt = false}}")
+        self.assertEqual(lua.eval('PlayerFrame.PlayerFrameContainer.alpha'), 1)
+        lua.execute("combat = true; DF = LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'); DF:StyleUnitFrames(true)")
+        self.assertEqual(lua.eval('PlayerFrame.PlayerFrameContainer.alpha'), 1)
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
     def test_classic_bar_dividers_are_hidden_and_restore_when_disabled(self):
         lua = self.boot()
         lua.execute('MainActionBar:UpdateDividers(); flushTimers()')
@@ -437,6 +472,124 @@ class NativeRuntime(unittest.TestCase):
         self.assertFalse(lua.eval('panel.DFLunaPortraitBorder.shown'))
         self.assertEqual(lua.eval('panel.NineSlice.TopLeftCorner.atlas'), 'native-atlas')
 
+    def test_border_frame_windows_skin_their_own_portrait_and_close_button(self):
+        lua = self.boot()
+        lua.execute("""
+            panel=CreateFrame('Frame','FixtureBorderedPanel',UIParent)
+            border=CreateFrame('Frame',nil,panel); panel.BorderFrame=border
+            border.NineSlice=CreateFrame('Frame',nil,border)
+            for _,key in ipairs({'TopLeftCorner','TopRightCorner','BottomLeftCorner','BottomRightCorner',
+                'TopEdge','BottomEdge','LeftEdge','RightEdge'}) do
+                border.NineSlice[key]=border.NineSlice:CreateTexture()
+            end
+            border.PortraitContainer=CreateFrame('Frame',nil,border)
+            border.PortraitContainer:SetFrameLevel(400)
+            border.PortraitContainer.portrait=border.PortraitContainer:CreateTexture()
+            border.SetPortraitShown=function(self,shown) self.PortraitContainer.portrait:SetShown(shown) end
+            border.CloseButton=CreateFrame('Button',nil,border)
+            border.CloseButton:SetNormalTexture('native-normal')
+            border.CloseButton:SetPushedTexture('native-pushed')
+            border.CloseButton:SetHighlightTexture('native-highlight')
+            border.CloseButton.disabled=border.CloseButton:CreateTexture()
+            border.SetBorder=function(self,layout)
+                self.NineSlice.TopLeftCorner:SetAtlas(layout)
+                self.NineSlice.TopLeftCorner:SetSize(50,50)
+            end
+            ShowUIPanel(panel)
+        """)
+        self.assertTrue(lua.eval('panel.DFLunaPortraitBorder.shown'))
+        self.assertTrue(lua.eval("panel.BorderFrame.CloseButton.normal.texture:find('redbutton2x', 1, true) ~= nil"))
+        self.assertTrue(lua.eval("panel.BorderFrame.CloseButton.pushed.texture:find('redbutton2x', 1, true) ~= nil"))
+        self.assertTrue(lua.eval('panel.BorderFrame.PortraitContainer:GetFrameLevel() > panel.BorderFrame.NineSlice:GetFrameLevel()'))
+        lua.execute('panel.BorderFrame:SetBorder("native-reapplied")')
+        self.assertTrue(lua.eval("panel.BorderFrame.NineSlice.TopLeftCorner.texture:find('uiframemetal2x', 1, true) ~= nil"))
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.width'), 75)
+        lua.execute('panel.BorderFrame:SetPortraitShown(false)')
+        self.assertFalse(lua.eval('panel.DFLunaPortraitBorder.shown'))
+        lua.execute("LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindow(panel,false)")
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.atlas'), 'native-reapplied')
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.width'), 50)
+        self.assertEqual(lua.eval('panel.BorderFrame.CloseButton.normal.texture'), 'native-normal')
+        # A native SetBorder does not reset sampling. Disabling must still
+        # restore the original native values, not Luna's smoothed settings.
+        self.assertTrue(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner:IsSnappingToPixelGrid()'))
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner:GetTexelSnappingBias()'), 0.5)
+        lua.execute('panel.BorderFrame:SetBorder("native-disabled-change")')
+        # A directly disabled window must not be re-skinned by its native
+        # SetBorder callback while the global setting is still enabled.
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.atlas'), 'native-disabled-change')
+        lua.execute("LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindow(panel,true)")
+        lua.execute("LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindow(panel,false)")
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.atlas'), 'native-disabled-change')
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner.width'), 50)
+        self.assertTrue(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner:IsSnappingToPixelGrid()'))
+        self.assertEqual(lua.eval('panel.BorderFrame.NineSlice.TopLeftCorner:GetTexelSnappingBias()'), 0.5)
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
+    def test_window_close_button_without_optional_textures_is_safe(self):
+        lua = self.boot()
+        lua.execute("""
+            panel=CreateFrame('Frame','FixtureClosePanel',UIParent)
+            panel.NineSlice=CreateFrame('Frame',nil,panel)
+            for _,key in ipairs({'TopLeftCorner','TopRightCorner','BottomLeftCorner','BottomRightCorner',
+                'TopEdge','BottomEdge','LeftEdge','RightEdge'}) do
+                panel.NineSlice[key]=panel.NineSlice:CreateTexture()
+            end
+            panel.CloseButton=CreateFrame('Button',nil,panel)
+            panel.CloseButton:SetNormalTexture('native-normal')
+            panel.CloseButton.GetPushedTexture=false
+            panel.CloseButton.GetHighlightTexture=false
+            panel.CloseButton.GetDisabledTexture=false
+            ShowUIPanel(panel)
+            LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindow(panel,false)
+        """)
+        self.assertEqual(lua.eval('panel.CloseButton.normal.texture'), 'native-normal')
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
+    def test_load_on_demand_profession_window_gets_luna_chrome(self):
+        lua = self.boot()
+        lua.execute("""
+            panel=CreateFrame('Frame','ProfessionsFrame',UIParent)
+            panel.NineSlice=CreateFrame('Frame',nil,panel)
+            for _,key in ipairs({'TopLeftCorner','TopRightCorner','BottomLeftCorner','BottomRightCorner',
+                'TopEdge','BottomEdge','LeftEdge','RightEdge'}) do
+                panel.NineSlice[key]=panel.NineSlice:CreateTexture()
+            end
+            panel.PortraitContainer=CreateFrame('Frame',nil,panel)
+            panel.PortraitContainer.portrait=panel.PortraitContainer:CreateTexture()
+            panel.CloseButton=CreateFrame('Button',nil,panel)
+            panel.CloseButton:SetNormalTexture('native-close')
+            ShowUIPanel(panel)
+        """)
+        self.assertTrue(lua.eval("ProfessionsFrame.NineSlice.TopLeftCorner.texture:find('uiframemetal2x', 1, true) ~= nil"))
+        self.assertTrue(lua.eval("ProfessionsFrame.CloseButton.normal.texture:find('redbutton2x', 1, true) ~= nil"))
+        self.assertTrue(lua.eval('ProfessionsFrame.DFLunaPortraitBorder.shown'))
+        lua.execute("LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindows(false)")
+        self.assertEqual(lua.eval('ProfessionsFrame.NineSlice.TopLeftCorner.atlas'), 'native-atlas')
+        self.assertEqual(lua.eval('ProfessionsFrame.CloseButton.normal.texture'), 'native-close')
+        self.assertFalse(lua.eval('ProfessionsFrame.DFLunaPortraitBorder.shown'))
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
+    def test_native_party_and_raid_frames_are_left_alone(self):
+        lua = self.boot()
+        lua.execute("""
+            PartyFrame=CreateFrame('Frame','PartyFrame',UIParent)
+            PartyFrame.NineSlice=CreateFrame('Frame',nil,PartyFrame)
+            for _,key in ipairs({'TopLeftCorner','TopRightCorner','BottomLeftCorner','BottomRightCorner',
+                'TopEdge','BottomEdge','LeftEdge','RightEdge'}) do
+                PartyFrame.NineSlice[key]=PartyFrame.NineSlice:CreateTexture()
+            end
+            PartyFrame.CloseButton=CreateFrame('Button',nil,PartyFrame)
+            PartyFrame.CloseButton:SetNormalTexture('party-native')
+            CompactRaidFrameContainer=CreateFrame('Frame','CompactRaidFrameContainer',UIParent)
+            LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'):StyleLunaWindows(true)
+        """)
+        self.assertEqual(lua.eval('PartyFrame.NineSlice.TopLeftCorner.atlas'), 'native-atlas')
+        self.assertEqual(lua.eval('PartyFrame.CloseButton.normal.texture'), 'party-native')
+        self.assertFalse(lua.eval('PartyFrame.DFLunaPortraitBorder ~= nil'))
+        self.assertEqual(lua.eval('#reportedErrors'), 0)
+
+
     def test_reference_layout_is_a_copy_and_applies_only_once(self):
         lua = self.boot()
         lua.execute("""
@@ -526,6 +679,7 @@ class NativeRuntime(unittest.TestCase):
             CharacterMicroButton.scripts.OnClick=function() error('Insecure native click') end
             HousingMicroButton=CreateFrame('Button','HousingMicroButton',UIParent)
             EJMicroButton=CreateFrame('Button','EJMicroButton',UIParent)
+            ToggleWorldMap=function() worldMapOpened=true end
             DF=LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'); DF:ToggleWindowBrowser()
         """)
         self.assertTrue(lua.eval('DF.windowBrowser.children[2].secureButton'))
@@ -535,6 +689,11 @@ class NativeRuntime(unittest.TestCase):
         self.assertTrue(lua.eval("DF.windowBrowser.children[2]:GetScript('OnClick') == DF.windowBrowser.children[2].nativeSecureClick"))
         self.assertTrue(lua.eval('DF.windowBrowser.children[8].disabled'))
         self.assertTrue(lua.eval('DF.windowBrowser.children[12].disabled'))
+        # The world-map entry uses ToggleWorldMap; it must never click the quest log.
+        self.assertEqual(lua.eval('DF.windowBrowser.children[16].attributes'), None)
+        lua.execute("DF.windowBrowser.children[16]:Click('LeftButton')")
+        self.assertTrue(lua.eval('worldMapOpened'))
+        self.assertTrue(lua.eval('DF.windowBrowser.children[18].disabled'))
 
 
 if __name__ == '__main__':

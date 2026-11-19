@@ -90,7 +90,9 @@ local function Texture(texture, path, apply, coords)
     if not base then
         local original = texture:GetTexture()
         if DF.IsSecretValue(original) then return end
-        base = {texture = original, atlas = texture:GetAtlas(), coords = {texture:GetTexCoord()}}
+        local atlas = texture.GetAtlas and texture:GetAtlas() or nil
+        if DF.IsSecretValue(atlas) then return end
+        base = {texture = original, atlas = atlas, coords = {texture:GetTexCoord()}}
         textureBases[texture] = base
     end
     if apply then
@@ -127,7 +129,12 @@ local function Geometry(region, owner, width, height, point, x, y, enabled)
 end
 
 local function ForgetNativeArt(texture)
-    if texture then textureBases[texture], geometryBases[texture] = nil, nil end
+    if texture then
+        -- Native layout changes select new artwork/geometry but do not reset
+        -- texture sampling. Keep the original sampling values so disabling the
+        -- skin still restores them instead of recording Luna's smoothed values.
+        textureBases[texture], geometryBases[texture] = nil, nil
+    end
 end
 
 local function Edge(owner, icon, enabled, inset)
@@ -575,12 +582,37 @@ function DF:StyleLunaWindow(frame, enabled)
     local owner = slice.GetParent and slice:GetParent() or frame
     local first = not windowSkins[frame]
     windowSkins[frame] = true
+    frame.DFLunaWindowEnabled = enabled
     if first then
         self.styledWindowCount = (self.styledWindowCount or 0) + 1
         frame:HookScript('OnShow', function()
             if InCombatLockdown() then self.pendingRefresh = true; return end
             self:StyleLunaWindow(frame, self.active and self.settings.enabled and self.settings.windows)
         end)
+        -- Native panels such as the world map re-apply their NineSlice when
+        -- maximizing/minimizing. Re-apply Luna after that new native layout,
+        -- but capture it first so disabling still restores the latest art.
+        if not frame.DFLunaBorderHooked and type(owner.SetBorder) == 'function' then
+            frame.DFLunaBorderHooked = true
+            hooksecurefunc(owner, 'SetBorder', function()
+                -- Forget the cached art even while disabled so a later enable
+                -- records this newly selected native border, not the old one.
+                for key in pairs(sliceArt) do ForgetNativeArt(slice[key]) end
+                if not frame.DFLunaWindowEnabled then return end
+                if not (self.active and self.settings.enabled and self.settings.windows) then return end
+                if InCombatLockdown() then self.pendingRefresh = true; return end
+                self:StyleLunaWindow(frame, true)
+            end)
+        end
+        if not frame.DFLunaPortraitHooked and type(owner.SetPortraitShown) == 'function' then
+            frame.DFLunaPortraitHooked = true
+            hooksecurefunc(owner, 'SetPortraitShown', function()
+                if not frame.DFLunaWindowEnabled then return end
+                if not (self.active and self.settings.enabled and self.settings.windows) then return end
+                if InCombatLockdown() then self.pendingRefresh = true; return end
+                self:StyleLunaWindow(frame, true)
+            end)
+        end
     end
     for key, data in pairs(sliceArt) do
         local piece = slice[key]
@@ -615,7 +647,9 @@ function DF:StyleLunaWindow(frame, enabled)
             end
         end
     end
-    local portraits = frame.PortraitContainer
+    -- BorderFrame-based panels keep the portrait and close button beside the
+    -- NineSlice on the BorderFrame, not on the toplevel window.
+    local portraits = owner.PortraitContainer or frame.PortraitContainer
     local portrait = portraits and portraits.portrait
     if portrait then
         if not frame.DFLunaPortraitBorder then
@@ -627,20 +661,29 @@ function DF:StyleLunaWindow(frame, enabled)
             border:SetDesaturated(true)
             border:SetVertexColor(0.5,0.55,0.62,1)
             frame.DFLunaPortraitBorder = border
-            frame.DFLunaPortraitLevel = portraits:GetFrameLevel()
+            frame.DFLunaPortraitLevel = portraits.GetFrameLevel and portraits:GetFrameLevel() or 0
         end
-        frame.DFLunaPortraitBorder:SetShown(enabled)
+        -- A frame that hides its native portrait (for example a maximized
+        -- world map) must not keep the metal portrait ring.
+        local shown = enabled
+        if shown and portrait.IsShown then
+            local visible = portrait:IsShown()
+            if not DF.IsSecretValue(visible) then shown = visible and true or false end
+        end
+        frame.DFLunaPortraitBorder:SetShown(shown)
         -- Luna's plain metal title strip has no portrait cutout. Draw the
         -- native portrait above it instead of letting the strip cut it in half.
-        portraits:SetFrameLevel(enabled and math.max(frame.DFLunaPortraitLevel,slice:GetFrameLevel()+1) or frame.DFLunaPortraitLevel)
+        if portraits.SetFrameLevel and slice.GetFrameLevel then
+            portraits:SetFrameLevel(enabled and math.max(frame.DFLunaPortraitLevel,slice:GetFrameLevel()+1) or frame.DFLunaPortraitLevel)
+        end
     end
-    local close = frame.CloseButton or frame.ClosePanelButton
+    local close = owner.CloseButton or owner.ClosePanelButton or frame.CloseButton or frame.ClosePanelButton
     if close and close.GetNormalTexture then
         for _, pair in ipairs({
             {close:GetNormalTexture(),{0.152344,0.292969,0.0078125,0.304688}},
             {close.GetDisabledTexture and close:GetDisabledTexture(),{0.152344,0.292969,0.320312,0.617188}},
-            {close:GetPushedTexture(),{0.152344,0.292969,0.632812,0.929688}},
-            {close:GetHighlightTexture(),{0.449219,0.589844,0.0078125,0.304688}},
+            {close.GetPushedTexture and close:GetPushedTexture(),{0.152344,0.292969,0.632812,0.929688}},
+            {close.GetHighlightTexture and close:GetHighlightTexture(),{0.449219,0.589844,0.0078125,0.304688}},
         }) do Texture(pair[1], textureBase .. 'UI\\redbutton2x', enabled, pair[2]) end
     end
 end
@@ -654,7 +697,7 @@ function DF:StyleLunaWindows(enabled)
     -- Include frames after they are removed from the native panel registry so
     -- disabling the skin still restores everything previously styled.
     for frame in pairs(windowSkins) do self:StyleLunaWindow(frame, enabled) end
-    if not self.panelsHooked then
+    if not self.panelsHooked and type(ShowUIPanel) == 'function' then
         self.panelsHooked = true
         hooksecurefunc('ShowUIPanel', function(frame)
             self:StyleLunaWindow(frame, self.active and self.settings.enabled and self.settings.windows)
@@ -851,43 +894,48 @@ end
 -- Replace the earlier texture-only adapter. All parts now share Luna's own
 -- coordinate system; no Classic level circle or portrait flash is left behind.
 function DF:StyleUnitFrames(enabled)
+    if InCombatLockdown() then return end
     local show = enabled and self.settings.unitArt
     for name in pairs(unitTokens) do
         local root = _G[name]
         if Allowed(root) then
             local hud = unitVisuals[name]
             if show and not hud and not InCombatLockdown() then hud = CreateUnitVisual(name, root) end
+            -- If the HUD could not be created (for example this API is called
+            -- in combat), leaving the native visuals untouched is safer than
+            -- hiding the frame with nothing drawn over it.
+            local nativeHidden = show and hud ~= nil
             local health, power, nameText = UnitParts(root)
             local main = root.PlayerFrameContent and root.PlayerFrameContent.PlayerFrameContentMain or
                 root.TargetFrameContent and root.TargetFrameContent.TargetFrameContentMain
             local art = root.PlayerFrameContainer or root.TargetFrameContainer
-            Suppress(art, show)
+            Suppress(art, nativeHidden)
             -- PlayerFrame_OnUpdate changes StatusTexture's alpha every frame.
             -- Suppress its parent visual layer, not that animated alpha alone.
-            if main and main.GetAlpha then Suppress(main, show) end
-            Suppress(health and health:GetParent(), show and main ~= nil)
-            Suppress(power, show)
-            Suppress(nameText or (name == 'PlayerFrame' and PlayerName), show)
+            if main and main.GetAlpha then Suppress(main, nativeHidden) end
+            Suppress(health and health:GetParent(), nativeHidden and main ~= nil)
+            Suppress(power, nativeHidden)
+            Suppress(nameText or (name == 'PlayerFrame' and PlayerName), nativeHidden)
             if main then
-                Suppress(main.ReputationColor, show)
-                Suppress(main.LevelBackgroundCircle, show)
-                Suppress(main.LevelText, show)
-                Suppress(main.StatusTexture, show)
-                Suppress(main.PlayerPortraitCornerIcon, show)
+                Suppress(main.ReputationColor, nativeHidden)
+                Suppress(main.LevelBackgroundCircle, nativeHidden)
+                Suppress(main.LevelText, nativeHidden)
+                Suppress(main.StatusTexture, nativeHidden)
+                Suppress(main.PlayerPortraitCornerIcon, nativeHidden)
             end
             local contextual = root.PlayerFrameContent and root.PlayerFrameContent.PlayerFrameContentContextual
             if contextual then
-                Suppress(contextual.PlayerRestLoop, show)
-                Suppress(contextual.PlayerPortraitCornerIcon, show)
-                Suppress(contextual.AttackIcon, show)
+                Suppress(contextual.PlayerRestLoop, nativeHidden)
+                Suppress(contextual.PlayerPortraitCornerIcon, nativeHidden)
+                Suppress(contextual.AttackIcon, nativeHidden)
             end
-            Suppress(name == 'PlayerFrame' and PlayerLevelText, show)
+            Suppress(name == 'PlayerFrame' and PlayerLevelText, nativeHidden)
             if not art then
-                Suppress(root.FrameTexture or (name == 'PetFrame' and PetFrameTexture), show)
-                Suppress(root.Portrait, show)
-                Suppress(health, show)
-                Suppress(name == 'PetFrame' and PetFrameFlash, show)
-                Suppress(name == 'PetFrame' and PetAttackModeTexture, show)
+                Suppress(root.FrameTexture or (name == 'PetFrame' and PetFrameTexture), nativeHidden)
+                Suppress(root.Portrait, nativeHidden)
+                Suppress(health, nativeHidden)
+                Suppress(name == 'PetFrame' and PetFrameFlash, nativeHidden)
+                Suppress(name == 'PetFrame' and PetAttackModeTexture, nativeHidden)
             end
             if hud then
                 hud.enabled = show

@@ -116,6 +116,7 @@ function Region:SetMaxLines() end
 function Region:Hide() self.shown = false end
 function Region:Show() self.shown = true end
 function Region:SetShown(shown) self.shown = shown end
+function Region:IsShown() return self.shown end
 
 local Frame = {}
 Frame.__index = Frame

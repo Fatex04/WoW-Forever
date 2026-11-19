@@ -1,5 +1,25 @@
 # DragonflightUI_Luna Changelog
 
+## Dragonflight UI Forever - Luna 1.2.3 - 19 November 2026
+
+- Made startup and options resilient to malformed saved settings and missing
+  client APIs. Corrupt diagnostics no longer block loading; unavailable window
+  catalog entries are disabled instead of failing.
+- Target, focus and pet changes now refresh only the local unit HUDs. They no
+  longer rebuild flyouts or close an open flyout popup, and party/raid unit
+  events no longer trigger local HUD rescans.
+- Flyout drag-and-drop accepts explicit toy and mount entries. Empty editor
+  fields are handled safely, and combat cleanup hides disabled flyouts after
+  leaving Edit Mode.
+- BorderFrame-based native windows now receive Luna portraits and close
+  buttons, including load-on-demand profession panels. Native `SetBorder`
+  updates re-apply Luna artwork, while disabling restores the latest native
+  artwork and preserves the original texture sampling.
+- Combat styling without a created Luna HUD leaves native unit art visible.
+  The window catalog opens the world map directly instead of clicking the
+  quest log, and a missing backpack button is shown as disabled.
+- Existing layouts, profiles and native action bars are retained.
+
 ## Dragonflight UI Forever - Luna 1.2.2 - 9 November 2026
 
 - Action-button artwork now follows each button's native dimensions. Small

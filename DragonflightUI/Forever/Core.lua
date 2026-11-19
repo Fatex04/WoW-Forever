@@ -3,7 +3,7 @@ local DF = LibStub('AceAddon-3.0'):NewAddon('DragonflightUI', 'AceConsole-3.0')
 ns.DF = DF
 DF.IsForever = true
 -- A running client can cache TOC metadata until its next full restart.
-DF.version = '1.2.2'
+DF.version = '1.2.3'
 DF.title = 'Dragonflight UI Forever - Luna'
 DF.API = {Version = {
     InterfaceVersion = tonumber((select(4, GetBuildInfo()))) or 0,
@@ -69,10 +69,11 @@ function DF:SaveDiagnostics()
 end
 
 function DF:OnInitialize()
-    DragonflightUIDB = DragonflightUIDB or {}
+    if type(DragonflightUIDB) ~= 'table' then DragonflightUIDB = {} end
     -- SavedVariables are available at ADDON_LOADED, after the Lua chunks run.
-    local diagnostics = DragonflightUIDB.global and DragonflightUIDB.global.foreverDiagnostics
-    previousErrors = diagnostics and diagnostics.errors
+    if type(DragonflightUIDB.global) ~= 'table' then DragonflightUIDB.global = {} end
+    local diagnostics = DragonflightUIDB.global.foreverDiagnostics
+    previousErrors = type(diagnostics) == 'table' and diagnostics.errors or nil
     -- The Classic profiles remain intact. Forever's theme settings have their
     -- own account-wide section. The reference layout is a separate native copy.
     if type(DragonflightUIDB.forever) ~= 'table' then DragonflightUIDB.forever = {} end
@@ -161,7 +162,7 @@ function DF:OpenLunaEditMode()
     if EditModeManagerFrame then
         if EditModeManagerFrame.CanEnterEditMode and not EditModeManagerFrame:CanEnterEditMode() then return end
         if self.options then self.options:Hide() end
-        HideUIPanel(GameMenuFrame)
+        if GameMenuFrame then HideUIPanel(GameMenuFrame) end
         self:InstallLunaEditMode()
         ShowUIPanel(EditModeManagerFrame)
     end
@@ -171,7 +172,7 @@ DF.OpenNativeEditMode = DF.OpenLunaEditMode
 
 function DF:ToggleEditMode()
     local manager = EditModeManagerFrame
-    if manager and manager:IsShown() then
+    if manager and manager:IsShown() and type(manager.onCloseCallback) == 'function' then
         manager.onCloseCallback()
     else
         self:OpenLunaEditMode()
@@ -184,8 +185,9 @@ function DF:InstallGameMenuEntry()
         type(menu.AddButton) ~= 'function' then return end
     self.menuHooked = true
     hooksecurefunc(menu, 'InitButtons', function()
-        if not menu.buttonPool then return end
+        if not menu.buttonPool or type(menu.buttonPool.EnumerateActive) ~= 'function' then return end
         local index = menu.closeButton and menu.closeButton.layoutIndex or menu.nextLayoutIndex
+        if type(index) ~= 'number' then return end
         for button in menu.buttonPool:EnumerateActive() do
             if button.layoutIndex and button.layoutIndex >= index then
                 button.layoutIndex = button.layoutIndex + 1
@@ -201,7 +203,14 @@ function DF:InstallGameMenuEntry()
         if menu.closeButton and menu.buttons then
             for position, other in ipairs(menu.buttons) do
                 if other == menu.closeButton then
-                    table.remove(menu.buttons, #menu.buttons)
+                    -- AddButton already put the new entry in the traversal
+                    -- list. Move only that entry, keeping the close button.
+                    for index = #menu.buttons, 1, -1 do
+                        if menu.buttons[index] == button then
+                            table.remove(menu.buttons, index)
+                            break
+                        end
+                    end
                     table.insert(menu.buttons, position, button)
                     break
                 end
@@ -221,6 +230,13 @@ local visualEvents = {
 }
 local portraitEvents = {UNIT_PORTRAIT_UPDATE=true, PLAYER_TARGET_CHANGED=true,
     PLAYER_FOCUS_CHANGED=true, PLAYER_ENTERING_WORLD=true, UNIT_PET=true}
+-- These events only change the data shown in the local HUDs. A full theme
+-- refresh would also rebuild flyouts and close an open action popup.
+local visualOnlyEvents = {PLAYER_TARGET_CHANGED=true, PLAYER_FOCUS_CHANGED=true, UNIT_PET=true}
+-- Luna only renders local unit HUDs. Ignore the high-volume party/raid unit
+-- events instead of re-reading every HUD for each group member.
+local visualUnits = {player=true, vehicle=true, target=true, focus=true, pet=true,
+    targettarget=true, focustarget=true}
 local events = CreateFrame('Frame')
 for _, event in ipairs({
     'ADDON_LOADED', 'PLAYER_ENTERING_WORLD', 'PLAYER_REGEN_ENABLED',
@@ -236,7 +252,7 @@ local flyoutDataEvents = {UPDATE_MACROS=true,EQUIPMENT_SETS_CHANGED=true}
 local displayEvents = {}
 for _, event in ipairs(flyoutDisplayEvents) do displayEvents[event]=true; events:RegisterEvent(event) end
 for event in pairs(flyoutDataEvents) do events:RegisterEvent(event) end
-events:SetScript('OnEvent', function(_, event)
+events:SetScript('OnEvent', function(_, event, unit)
     if displayEvents[event] then if DF.active then DF:QueueFlyoutDisplays() end; return end
     if flyoutDataEvents[event] then
         if DF.active then DF:RefreshFlyouts() end
@@ -247,7 +263,11 @@ events:SetScript('OnEvent', function(_, event)
         DF.pendingThemeDisable=false
         DF:ApplyTheme()
     end
-    if DF.UpdateLunaUnitVisuals and DF.active then DF:UpdateLunaUnitVisuals(portraitEvents[event]) end
+    if DF.UpdateLunaUnitVisuals and DF.active and
+        (not visualEvents[event] or not unit or visualUnits[unit]) then
+        DF:UpdateLunaUnitVisuals(portraitEvents[event])
+    end
+    if visualOnlyEvents[event] then return end
     if visualEvents[event] then return end
     if event == 'PLAYER_LOGOUT' then
         DF:SaveDiagnostics()

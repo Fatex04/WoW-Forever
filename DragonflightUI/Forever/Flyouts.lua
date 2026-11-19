@@ -196,7 +196,10 @@ function DF:GetFlyoutCursorAction()
     elseif kind=='equipmentset' then
         local id=C_EquipmentSet and C_EquipmentSet.GetEquipmentSetID and C_EquipmentSet.GetEquipmentSetID(first)
         action={type='equipmentset',value=Public(id,'number') and id or first}
-    elseif kind=='companion' and C_MountJournal and C_MountJournal.GetMountInfoByID then
+    elseif kind=='toy' then
+        action={type='toy',value=first}
+    elseif (kind=='mount' or (kind=='companion' and Public(first,'number'))) and
+        C_MountJournal and C_MountJournal.GetMountInfoByID then
         local _,id=C_MountJournal.GetMountInfoByID(first)
         action={type='spell',value=id}
     end
@@ -616,7 +619,7 @@ function DF:CreateFlyoutSelectionSettings()
     frame.action=Edit(frame,220,27,-557)
     local assign=Button(frame,T('Assign','Belegen'),100,function()
         if InCombatLockdown() then return end
-        local kind,value=frame.action:GetText():match('^%s*(%a+)%s*:%s*(.-)%s*$')
+        local kind,value=(frame.action:GetText() or ''):match('^%s*(%a+)%s*:%s*(.-)%s*$')
         if kind then self:SetFlyoutAction(frame.index,frame.selectedSlot,{type=kind:lower(),value=tonumber(value) or value}) end
     end); assign:SetPoint('TOPLEFT',255,-556)
     Text(frame,T('Drop actions onto a slot. Right click clears it. Optional: spell:123 / item:6948 / macro:Name',
@@ -678,14 +681,14 @@ function DF:SaveFlyoutEditor(skipRefresh)
     local frame=self.flyoutEditor
     if InCombatLockdown() or not self.editModeSession or not frame or frame.refreshing or not self.flyoutData then return end
     local bar=self.flyoutData.bars[frame.index]
-    bar.name=frame.name:GetText():sub(1,40)
+    bar.name=(frame.name:GetText() or ''):sub(1,40)
     if bar.name=='' then bar.name='Flyout ' .. frame.index end
     bar.icon=Number(tonumber(frame.icon:GetText()),1,2147483647,QUESTION)
     bar.scale=math.floor(Number(frame.scale:GetValue(),0.5,1.5,0.8)*100+0.5)/100
     bar.columns=math.floor(Number(tonumber(frame.columns:GetText()),1,SLOTS,1))
     bar.x=Number(tonumber(frame.x:GetText()),-4000,4000,bar.x)
     bar.y=Number(tonumber(frame.y:GetText()),-4000,4000,bar.y)
-    bar.binding=frame.binding:GetText():upper():gsub('%s+',''):sub(1,40)
+    bar.binding=(frame.binding:GetText() or ''):upper():gsub('%s+',''):sub(1,40)
     if not bar.binding:match('^[A-Z0-9%-]*$') then bar.binding='' end
     bar.enabled=frame.enabled:GetChecked()==true; bar.closeAfterClick=frame.autoclose:GetChecked()==true
     self:RefreshFlyouts()
