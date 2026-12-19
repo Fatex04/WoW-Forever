@@ -335,6 +335,14 @@ function DF:ApplyTheme()
     end
 end
 
+-- A failed native layout save is reported once per session. Raising it on
+-- every theme refresh would abort the rest of the styling and flood errors.
+local function ReportLayoutFailure(message)
+    DF.referenceLayoutFailed = true
+    local handler = type(geterrorhandler) == 'function' and geterrorhandler()
+    if handler then handler(message) end
+end
+
 local function SetLayoutSetting(system, setting, value)
     if setting == nil then return end
     local displays = EditModeSettingDisplayInfoManager.displayInfoMap[system.system] or {}
@@ -384,13 +392,15 @@ function DF:UpdateClassicBottomClearance(manager, marker)
             C_EditMode.SetActiveLayout(info.activeLayout)
         end)
         self.applyingReference=false
-        if not ok then error(message) end
+        -- Keep the marker unchanged so the next session tries again.
+        if not ok then ReportLayoutFailure(message); return end
     end
     marker.version=2
 end
 
 function DF:ApplyClassicReferenceLayout(force)
     local manager = EditModeManagerFrame
+    if self.referenceLayoutFailed and not force then return end
     if not self.active or not self.settings.enabled or self.applyingReference or InCombatLockdown() or not manager or not manager.layoutInfo or
         not manager.layoutInfo.layouts or not EditModeSettingDisplayInfoManager or manager:IsEditModeActive() then return end
     local key = UnitGUID and UnitGUID('player')
@@ -462,13 +472,22 @@ function DF:ApplyClassicReferenceLayout(force)
         C_EditMode.SetActiveLayout(index)
     end)
     self.applyingReference = false
-    if not ok then error(message); return end
+    if not ok then ReportLayoutFailure(message); return end
+    self.referenceLayoutFailed = false
     saved[key] = {previousLayout = source.layoutName, version = 2}
     for number = 1, 4 do C_CVar.SetCVar('showMultiActionBar' .. number, '1') end
     self.settings.frameTint = false
 end
 
 local minimapSkin
+local function UpdateCalendarDay()
+    if not minimapSkin or not minimapSkin.day then return end
+    if C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime then
+        local now = C_DateAndTime.GetCurrentCalendarTime()
+        if type(now) == 'table' and now.monthDay then minimapSkin.day:SetText(now.monthDay) end
+    end
+end
+
 function DF:StyleLunaMinimap(enabled)
     if not Minimap then return end
     if not minimapSkin then
@@ -525,6 +544,12 @@ function DF:StyleLunaMinimap(enabled)
             local day = GameTimeFrame:CreateFontString(nil, 'OVERLAY', 'GameFontHighlightSmall')
             day:SetPoint('CENTER')
             minimapSkin.day = day
+            -- Keep the day number current when the session runs past midnight.
+            if C_Timer and type(C_Timer.NewTicker) == 'function' then
+                C_Timer.NewTicker(60, function()
+                    if minimapSkin.day:IsShown() then UpdateCalendarDay() end
+                end)
+            end
         end
         Alpha(GameTimeFrame.GetNormalTexture and GameTimeFrame:GetNormalTexture(), 0, enabled)
         Alpha(GameTimeFrame.StateTexture, 0, enabled)
@@ -534,9 +559,7 @@ function DF:StyleLunaMinimap(enabled)
         if enabled then
             GameTimeFrame:SetSize(18, 18)
             GameTimeFrame:SetPoint('RIGHT', zone, 'RIGHT', -2, 0)
-            if C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime then
-                minimapSkin.day:SetText(C_DateAndTime.GetCurrentCalendarTime().monthDay)
-            end
+            UpdateCalendarDay()
         else
             GameTimeFrame:SetSize(unpack(minimapSkin.timeSize))
             for _, point in ipairs(minimapSkin.timePoints) do GameTimeFrame:SetPoint(unpack(point)) end

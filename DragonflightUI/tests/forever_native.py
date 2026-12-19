@@ -3,7 +3,8 @@
 Loads the real Forever TOC, embedded Ace libraries, and the whole native runtime.
 The fixture rejects legacy templates, secure gameplay mutations and secret-value evaluation.
 Opaque widget output may pass directly to the rendering APIs that accept it.
-It models the native frame shapes of Blizzard's build 1.60.1.70790.
+It models the native frame shapes of Blizzard's build 1.60.1.70790; 1.60.2 (interface 16002)
+is checked with the same fixture.
 """
 from pathlib import Path
 import unittest
@@ -52,7 +53,7 @@ class NativeRuntime(unittest.TestCase):
     def test_real_manifest_starts_with_current_build(self):
         lua = self.boot()
         self.assertTrue(lua.eval('DragonflightUIDB.global.foreverDiagnostics.nativeRuntime'))
-        self.assertEqual(lua.eval('DragonflightUIDB.global.foreverDiagnostics.version'), '1.2.3')
+        self.assertEqual(lua.eval('DragonflightUIDB.global.foreverDiagnostics.version'), '1.2.4')
         self.assertTrue(lua.eval('DragonflightUIDB.global.foreverDiagnostics.modules.Actionbar.setupCompleted'))
         self.assertIsNone(lua.eval('MainMenuBarLeftEndCap'))
         self.assertIsNone(lua.eval('MirrorTimer1'))
@@ -671,6 +672,25 @@ class NativeRuntime(unittest.TestCase):
         self.assertIsNone(lua.eval('saves'))
         self.assertEqual(lua.eval('EditModeManagerFrame.layoutInfo.layouts[1].systems[1].anchorInfo.offsetY'),8)
         self.assertEqual(lua.eval("DragonflightUIDB.foreverLayouts['fixture-character'].version"),1)
+
+    def test_forever_1_60_2_build_is_detected(self):
+        lua = self.load_runtime(before="GetBuildInfo = function() return '1.60.2', '71567', 'Dec 15 2026', 16002, '', ' ' end")
+        lua.execute("dispatch('ADDON_LOADED', 'DragonflightUI'); loggedIn = true; dispatch('PLAYER_LOGIN'); flushTimers()")
+        self.assertEqual(lua.eval('#reportedErrors'), 0, list(lua.globals().reportedErrors.values()))
+        self.assertEqual(lua.eval('DragonflightUI_API.Version.InterfaceVersion'), 16002)
+        self.assertEqual(lua.eval('DragonflightUIDB.global.foreverDiagnostics.build[1]'), '1.60.2')
+
+    def test_failed_reference_layout_save_is_reported_once(self):
+        lua=self.bottom_clearance_runtime()
+        lua.execute("""
+            C_EditMode.SaveLayouts=function() saves=(saves or 0)+1; error('layout storage unavailable') end
+            DF:ApplyClassicReferenceLayout(); DF:ApplyClassicReferenceLayout(); DF:ApplyClassicReferenceLayout()
+        """)
+        self.assertEqual(lua.eval('saves'),1)
+        self.assertEqual(lua.eval('#reportedErrors'),1)
+        self.assertEqual(lua.eval("DragonflightUIDB.foreverLayouts['fixture-character'].version"),1)
+        self.assertFalse(lua.eval('DF.applyingReference'))
+
 
     def test_window_browser_uses_secure_click_actions_and_disables_missing_client_features(self):
         lua = self.boot()

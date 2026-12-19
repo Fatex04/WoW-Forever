@@ -3,7 +3,7 @@ local DF = LibStub('AceAddon-3.0'):NewAddon('DragonflightUI', 'AceConsole-3.0')
 ns.DF = DF
 DF.IsForever = true
 -- A running client can cache TOC metadata until its next full restart.
-DF.version = '1.2.3'
+DF.version = '1.2.4'
 DF.title = 'Dragonflight UI Forever - Luna'
 DF.API = {Version = {
     InterfaceVersion = tonumber((select(4, GetBuildInfo()))) or 0,
@@ -275,6 +275,10 @@ events:SetScript('OnEvent', function(_, event, unit)
         DF:EndLunaEditMode()
         DF:RefreshFlyoutMovers()
         if DF.flyoutEditor then DF.flyoutEditor:Hide() end
+        -- The window catalog holds secure click buttons. Close it before the
+        -- lockdown starts; Esc could not hide it during combat without a
+        -- blocked-action error.
+        if DF.windowBrowser then DF.windowBrowser:Hide() end
     elseif DF.active then
         if event == 'ADDON_LOADED' then
             DF:InstallGameMenuEntry()

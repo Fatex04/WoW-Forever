@@ -1,5 +1,21 @@
 # DragonflightUI_Luna Changelog
 
+## Dragonflight UI Forever - Luna 1.2.4 - 19 December 2026
+
+- Updated for WoW: Forever 1.60.2. All three manifests list interface 16002
+  and keep 16001, so the addon is not shown as out of date on either client.
+- The window catalog (`/df windows`) closes when combat starts. Pressing Esc
+  in combat no longer tries to hide its secure buttons and cause a blocked
+  action error.
+- A failed save of the Luna Classic reference layout is reported once per
+  session instead of on every refresh, and no longer stops the rest of the
+  styling. It is tried again on the next login.
+- The day number on the minimap calendar button now updates after midnight.
+- The flyout editor's Assign field shows a message for unknown input such as
+  `potion:12` instead of silently doing nothing.
+- Flyout slots no longer show a count on toys or on single non-consumable
+  items, matching native action buttons.
+
 ## Dragonflight UI Forever - Luna 1.2.3 - 19 November 2026
 
 - Made startup and options resilient to malformed saved settings and missing

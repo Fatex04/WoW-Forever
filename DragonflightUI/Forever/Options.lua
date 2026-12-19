@@ -236,7 +236,7 @@ function DF:ToggleWindowBrowser()
     self.windowBrowser = frame
     frame:SetSize(280, 660)
     frame:SetPoint('RIGHT', UIParent, 'RIGHT', -20, 0)
-    frame:SetScale(math.min(1, (UIParent:GetHeight()-40)/660))
+    frame:SetScale(math.min(1, math.max(0.5, (UIParent:GetHeight()-40)/660)))
     frame:SetFrameStrata('DIALOG')
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)

@@ -1,6 +1,6 @@
 Run the regression checks from the `DragonflightUI` directory:
 
-Dragonflight UI Forever - Luna 1.2.3:
+Dragonflight UI Forever - Luna 1.2.4:
 
 ```text
 python -m pip install lupa

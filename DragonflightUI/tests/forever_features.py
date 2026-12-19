@@ -330,6 +330,37 @@ class Flyouts(unittest.TestCase):
         self.assertEqual(lua.eval('MainActionBar.BorderArt.alpha'),0.8)
 
 
+    def test_assign_field_rejects_unknown_actions_with_a_message(self):
+        lua=self.boot()
+        lua.execute("""
+            DF:HandleCommand('flyouts 2'); editor=DF.flyoutEditor
+            for _,child in ipairs(editor.children) do
+                if child.Label and child.Label.text=='Assign' then assignButton=child end
+            end
+            before=#messages
+            editor.selectedSlot=4; editor.action:SetText('potion:12'); assignButton:Click('LeftButton')
+        """)
+        self.assertIsNone(lua.eval('DF.flyoutData.bars[2].entries[4]'))
+        self.assertGreater(lua.eval('#messages-before'),0)
+        lua.execute("editor.action:SetText('item:6948'); assignButton:Click('LeftButton')")
+        self.assertEqual(lua.eval('DF.flyoutData.bars[2].entries[4].value'),6948)
+        self.assertEqual(lua.eval('#reportedErrors'),0)
+
+    def test_toys_and_single_non_consumables_show_no_count(self):
+        lua=self.boot()
+        lua.execute("C_Item.GetItemCount=function() return 1 end; DF:SetFlyoutAction(1,1,{type='toy',value=123}); DF:SetFlyoutAction(1,2,{type='item',value=6948}); launcher:Click('LeftButton')")
+        self.assertEqual(lua.eval('launcher.slots[1].Count.text'),'')
+        self.assertEqual(lua.eval('launcher.slots[2].Count.text'),'')
+        lua.execute("launcher:Click('LeftButton'); C_Item.IsConsumableItem=function() return true end; launcher:Click('LeftButton')")
+        self.assertEqual(lua.eval('launcher.slots[2].Count.text'),1)
+
+    def test_window_catalog_closes_when_combat_starts(self):
+        lua=self.boot()
+        lua.execute("DF:ToggleWindowBrowser(); enterCombat(true)")
+        self.assertFalse(lua.eval('DF.windowBrowser:IsShown()'))
+        self.assertEqual(lua.eval('#reportedErrors'),0)
+
+
 class UpdateNotice(unittest.TestCase):
     def boot(self,before='',saved=''):
         return native.NativeRuntime().boot(before=before,saved_variables=saved)
@@ -337,12 +368,12 @@ class UpdateNotice(unittest.TestCase):
     def test_first_login_shows_notes_once_per_forever_version(self):
         lua=self.boot()
         self.assertTrue(lua.eval('DragonflightUIForeverChangelog:IsShown()'))
-        self.assertEqual(lua.eval('DragonflightUIDB.global.lastForeverUpdateNoticeVersion'),'1.2.3')
+        self.assertEqual(lua.eval('DragonflightUIDB.global.lastForeverUpdateNoticeVersion'),'1.2.4')
         lua.execute("DF=LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'); DF.updateNotice:Hide(); dispatch('PLAYER_ENTERING_WORLD'); DF:QueueUpdateNotice(); flushTimers()")
         self.assertFalse(lua.eval('DF.updateNotice:IsShown()'))
 
     def test_reload_profile_and_character_changes_do_not_repeat_seen_notes(self):
-        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.3'},profiles={Another={}}}")
+        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.4'},profiles={Another={}}}")
         self.assertIsNone(lua.eval('DragonflightUIForeverChangelog'))
 
     def test_new_version_ignores_classic_notice_marker(self):
@@ -358,7 +389,7 @@ class UpdateNotice(unittest.TestCase):
         self.assertTrue(lua.eval('DragonflightUIForeverChangelog:IsShown()'))
 
     def test_manual_reopen_and_discord_link_remain_selectable(self):
-        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.3'}}")
+        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.4'}}")
         lua.execute("DF=LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'); DF:HandleCommand('discord'); link=DF.updateNotice.DiscordLink; link:SetFocus()")
         self.assertEqual(lua.eval('link:GetText()'),'https://discord.gg/ZfYDHV6Qgs')
         self.assertTrue(lua.eval('link.highlighted'))
@@ -373,7 +404,7 @@ class UpdateNotice(unittest.TestCase):
         self.assertTrue(lua.eval('DragonflightUIForeverChangelog:IsShown()'))
 
     def test_patchnotes_can_be_opened_manually_inside_edit_mode(self):
-        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.3'}}")
+        lua=self.boot(saved="DragonflightUIDB={global={lastForeverUpdateNoticeVersion='1.2.4'}}")
         lua.execute("DF=LibStub('AceAddon-3.0'):GetAddon('DragonflightUI'); DF:OpenLunaEditMode(); DF:ShowUpdateNotice(true)")
         self.assertTrue(lua.eval('DF.updateNotice:IsShown()'))
         self.assertTrue(lua.eval('EditModeManagerFrame:IsEditModeActive()'))

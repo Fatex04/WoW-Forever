@@ -37,7 +37,7 @@ def validate(archive, version, title):
     assert len(set(contents)) == 1, 'Manifest aliases differ'
     for data in contents:
         info = metadata(data.decode('utf-8-sig'))
-        assert (info['Interface'], info['Version'], info['Title']) == ('16001', version, title)
+        assert (info['Interface'], info['Version'], info['Title']) == ('16002, 16001', version, title)
 
     visited = set()
 

@@ -394,7 +394,15 @@ function DF:PaintFlyoutAction(button,action)
             else button.cooldown:Clear() end
         end
     elseif (action.type=='item' or action.type=='toy') and C_Item then
-        if C_Item.GetItemCount then button.Count:SetText(C_Item.GetItemCount(action.value)) end
+        -- Like native action buttons: toys and single non-consumables show no
+        -- count; stacks and consumables (including a last potion) do.
+        if action.type=='item' and C_Item.GetItemCount then
+            local count=C_Item.GetItemCount(action.value)
+            local consumable=C_Item.IsConsumableItem and C_Item.IsConsumableItem(action.value)
+            if Public(count,'number') and (count~=1 or (Public(consumable,'boolean') and consumable)) then
+                button.Count:SetText(count)
+            end
+        end
         if button.cooldown and C_Item.GetItemCooldown then
             local start,duration=C_Item.GetItemCooldown(action.value)
             if not self.IsSecretValue(start) and not self.IsSecretValue(duration) and
@@ -620,7 +628,10 @@ function DF:CreateFlyoutSelectionSettings()
     local assign=Button(frame,T('Assign','Belegen'),100,function()
         if InCombatLockdown() then return end
         local kind,value=(frame.action:GetText() or ''):match('^%s*(%a+)%s*:%s*(.-)%s*$')
-        if kind then self:SetFlyoutAction(frame.index,frame.selectedSlot,{type=kind:lower(),value=tonumber(value) or value}) end
+        local action=kind and self:ValidateFlyoutAction({type=kind:lower(),value=tonumber(value) or value})
+        if action then self:SetFlyoutAction(frame.index,frame.selectedSlot,action)
+        else self:Print(T('Unknown action. Use e.g. spell:133, item:6948, toy:54452, macro:Name or equipmentset:Name.',
+            'Unbekannte Aktion. Beispiele: spell:133, item:6948, toy:54452, macro:Name oder equipmentset:Name.')) end
     end); assign:SetPoint('TOPLEFT',255,-556)
     Text(frame,T('Drop actions onto a slot. Right click clears it. Optional: spell:123 / item:6948 / macro:Name',
         'Aktionen auf Plätze ziehen. Rechtsklick leert sie. Optional: spell:123 / item:6948 / macro:Name'),22,-596,336,'GameFontHighlightSmall'):SetWordWrap(true)
